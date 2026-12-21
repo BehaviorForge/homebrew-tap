@@ -1,0 +1,28 @@
+name: Formula
+on:
+  pull_request:
+    branches: [main]
+permissions: {}
+jobs:
+  integrity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate the formula and released artifact without installation
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/BehaviorForge/homebrew-tap/$HEAD_SHA/Formula/forgehand.rb" -o formula.rb
+          ruby -c formula.rb
+          version=$(sed -nE 's/^  version "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' formula.rb)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file="forgehand-$version-py3-none-any.whl"
+          base="https://github.com/BehaviorForge/forgehand/releases/download/v$version"
+          grep -F "url \"$base/$file\"" formula.rb
+          curl -fsSL "$base/$file" -o "$file"
+          curl -fsSL "$base/SHA256SUMS" -o checksums
+          sha=$(sha256sum "$file" | cut -d' ' -f1)
+          grep -Fx "$sha  $file" checksums
+          grep -Fx "  sha256 \"$sha\"" formula.rb
+          unzip -t "$file"
