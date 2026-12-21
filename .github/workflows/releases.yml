@@ -1,0 +1,32 @@
+name: Track stable releases
+on:
+  schedule:
+    - cron: '26 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  track:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report new stable wheels for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release=$(gh api repos/BehaviorForge/forgehand/releases/latest)
+          tag=$(jq -r .tag_name <<< "$release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${tag#v}
+          file="forgehand-$version-py3-none-any.whl"
+          digest=$(jq -r --arg file "$file" '.assets[] | select(.name==$file) | .digest' <<< "$release")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          formula=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/Formula/forgehand.rb")
+          if grep -Fq "version \"$version\"" <<< "$formula"; then exit 0; fi
+          title="Update ForgeHand to $tag"
+          matches=$(gh issue list -R "$GITHUB_REPOSITORY" --state all --search "in:title $title" --json title)
+          if jq -e --arg title "$title" 'any(.[]; .title==$title)' <<< "$matches"; then exit 0; fi
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" \
+            --body "Review https://github.com/BehaviorForge/forgehand/releases/tag/$tag and update Formula/forgehand.rb to $file ($digest) through a linked PR."
